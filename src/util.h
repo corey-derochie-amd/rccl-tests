@@ -29,7 +29,7 @@ void jsonOutputFinalize();
 void writeBenchmarkLinePreamble(size_t nBytes, size_t nElem, const char typeName[], const char opName[], int root);
 void writeBenchmarkLineTerminator(int actualIters, const char *name);
 void writeBenchMarkLineNullBody();
-void writeBenchmarkLineBody(double timeUsec, double algBw, double busBw, bool reportErrors, int64_t wrongElts, bool report_cputime, bool report_timestamps, bool out_of_place);
+void writeBenchmarkLineBody(double timeUsec, double algBw, double busBw, bool reportErrors, int64_t wrongElts, bool report_cputime, bool report_timestamps, bool out_of_place, bool enable_in_place, bool output_algo_proto_channels, bool getAlgoProtoChannels, int algo, int proto, int nchannels);
 testResult_t writeDeviceReport(size_t *maxMem, int localRank, int proc, int totalProcs, int color, const char hostname[], const char *program_name);
 void writeResultHeader(bool report_cputime, bool report_timestamps, bool enable_out_of_place, bool enable_in_place, bool output_algo_proto_channels);
 void writeResultFooter(const std::vector<int>& errors, const std::vector<double>& bw, double check_avg_bw, const char *program_name);

@@ -467,7 +467,7 @@ void getFloatStr(double value, int width, char* str) {
 // Write the performance-related payload to stdout/json.
 // We call this function twice at the top level per test: once for out-of-place, and once for in-place.
 // The Json output assumes out-of-place happens first.
-void writeBenchmarkLineBody(double timeUsec, double algBw, double busBw, bool reportErrors, int64_t wrongElts, bool report_cputime, bool report_timestamps, bool out_of_place) {
+void writeBenchmarkLineBody(double timeUsec, double algBw, double busBw, bool reportErrors, int64_t wrongElts, bool report_cputime, bool report_timestamps, bool out_of_place, bool enable_in_place, bool output_algo_proto_channels, bool getAlgoProtoChannels, int algo, int proto, int nchannels) {
   char timeStr[8];
   getFloatStr(timeUsec, 7, timeStr);
 
@@ -483,10 +483,22 @@ void writeBenchmarkLineBody(double timeUsec, double algBw, double busBw, bool re
     PRINT("  %7s  %6s  %6s    N/A", timeStr, algBwStr, busBwStr);
   }
 
-  if (!out_of_place && report_timestamps) {
+  if ((!out_of_place || !enable_in_place) && report_timestamps) {
     char timebuffer[128];
     formatNow(timebuffer, sizeof(timebuffer));
     PRINT("%21s", timebuffer);
+  }
+
+  if((!out_of_place || !enable_in_place) && output_algo_proto_channels) {
+    if(getAlgoProtoChannels) {
+      const char* algoName = NULL;
+      const char* protoName = NULL;
+      NCCLCHECK(rcclTestsGetAlgoName(algo, &algoName));
+      NCCLCHECK(rcclTestsGetProtocolName(proto, &protoName));
+      PRINT("%8s  %8s  %10d", algoName, protoName, nchannels);
+    } else {
+      PRINT("%8s  %8s  %10s","N/A", "N/A", "N/A");
+    }
   }
 
   if(write_json) {
@@ -633,7 +645,7 @@ void writeResultHeader(bool report_cputime, bool report_timestamps, bool enable_
   }
   if (output_algo_proto_channels) {
     extra_col_str[extra_col] = "algo";
-    extra_col_pad[extra_col] = 8;
+    extra_col_pad[extra_col++] = 8;
 
     extra_col_str[extra_col] = "proto";
     extra_col_pad[extra_col++] = 8;
@@ -649,7 +661,7 @@ void writeResultHeader(bool report_cputime, bool report_timestamps, bool enable_
   PRINT("#\n");
   PRINT("# %10s  %12s  %8s  %6s  %6s%s\n", "", "", "", "", "", header_col_str[header_index]);
   if (enable_out_of_place && enable_in_place) {
-      PRINT("# %10s  %12s  %8s  %6s  %6s  %7s  %6s  %6s %6s  %7s  %6s  %6s %6s %*s %*s %*s %*s\n",
+      PRINT("# %10s  %12s  %8s  %6s  %6s  %7s  %6s  %6s %6s  %7s  %6s  %6s %6s %*s %*s  %*s  %*s\n",
             "size", "count", "type", "redop", "root",
             timeStr, "algbw", "busbw", "#wrong",
             timeStr, "algbw", "busbw", "#wrong",
@@ -657,7 +669,7 @@ void writeResultHeader(bool report_cputime, bool report_timestamps, bool enable_
             extra_col_pad[1], extra_col_str[1],
             extra_col_pad[2], extra_col_str[2],
             extra_col_pad[3], extra_col_str[3]);
-      PRINT("# %10s  %12s  %8s  %6s  %6s  %7s  %6s  %6s  %5s  %7s  %6s  %6s  %5s %*s %*s %*s %*s\n",
+      PRINT("# %10s  %12s  %8s  %6s  %6s  %7s  %6s  %6s  %5s  %7s  %6s  %6s  %5s %*s %*s  %*s  %*s\n",
             "(B)", "(elements)", "", "", "",
             "(us)", "(GB/s)", "(GB/s)", "",
             "(us)", "(GB/s)", "(GB/s)", "",
@@ -666,14 +678,14 @@ void writeResultHeader(bool report_cputime, bool report_timestamps, bool enable_
             extra_col_pad[2], extra_col_fmt[2],
             extra_col_pad[3], extra_col_fmt[3]);
   } else {
-    PRINT("# %10s  %12s  %8s  %6s  %6s  %7s  %6s  %6s %6s %*s %*s %*s %*s\n",
+    PRINT("# %10s  %12s  %8s  %6s  %6s  %7s  %6s  %6s %6s %*s %*s  %*s  %*s\n",
           "size", "count", "type", "redop", "root",
           timeStr, "algbw", "busbw", "#wrong",
           extra_col_pad[0], extra_col_str[0],
           extra_col_pad[1], extra_col_str[1],
           extra_col_pad[2], extra_col_str[2],
           extra_col_pad[3], extra_col_str[3]);
-    PRINT("# %10s  %12s  %8s  %6s  %6s  %7s  %6s  %6s  %5s  %*s %*s %*s %*s\n",
+    PRINT("# %10s  %12s  %8s  %6s  %6s  %7s  %6s  %6s  %5s  %*s %*s  %*s  %*s\n",
           "(B)", "(elements)", "", "", "",
           "(us)", "(GB/s)", "(GB/s)", "",
           extra_col_pad[0], extra_col_fmt[0],

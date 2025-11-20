@@ -895,7 +895,11 @@ testResult_t BenchTime(struct threadArgs* args, ncclDataType_t type, ncclRedOp_t
   }
 
   double timeUsec = (report_cputime ? cputimeSec : deltaSec)*1.0E6;
-  writeBenchmarkLineBody(timeUsec, algBw, busBw, args->reportErrors, wrongElts, report_cputime, report_timestamps, in_place==0);
+  int algo, proto, nchannels;
+  if (output_algo_proto_channels && args->collTest->getAlgoProtoChannels) {
+      TESTCHECK(args->collTest->getAlgoProtoChannels(args->comms[0], args->nbytes / wordSize(type), type, &algo, &proto, &nchannels));
+  }
+  writeBenchmarkLineBody(timeUsec, algBw, busBw, args->reportErrors, wrongElts, report_cputime, report_timestamps, in_place==0, enable_in_place, output_algo_proto_channels, args->collTest->getAlgoProtoChannels, algo, proto, nchannels);
 
   auto largestMessageSize = std::max(args->sendBytes, args->expectedBytes);
   if (args->reporter) {
@@ -1001,19 +1005,6 @@ testResult_t TimeTest(struct threadArgs* args, ncclDataType_t type, const char* 
       }
       if (enable_in_place)
         TESTCHECK(BenchTime(args, type, op, root, 1));
-      if(output_algo_proto_channels) {
-        if(args->collTest->getAlgoProtoChannels) {
-          int algo, proto, nchannels;
-          const char* algoName = NULL;
-          const char* protoName = NULL;
-          TESTCHECK(args->collTest->getAlgoProtoChannels(args->comms[0], args->nbytes / wordSize(type), type, &algo, &proto, &nchannels));
-          NCCLCHECK(rcclTestsGetAlgoName(algo, &algoName));
-          NCCLCHECK(rcclTestsGetProtocolName(proto, &protoName));
-          PRINT("%8s  %8s  %10d", algoName, protoName, nchannels);
-        } else {
-          PRINT("%8s  %8s  %10s","N/A", "N/A", "N/A");
-        }
-      }
       writeBenchmarkLineTerminator(iters, "");
     }
     --repeat;
