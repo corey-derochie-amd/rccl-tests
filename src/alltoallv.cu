@@ -84,72 +84,79 @@ void AlltoAllvGetBw(size_t count, int typesize, double sec, double* algBw, doubl
   *busBw = baseBw * factor;
 }
 
-testResult_t AlltoAllvRunColl(void* sendbuff, void* recvbuff, size_t count, ncclDataType_t type, ncclRedOp_t op, int root, ncclComm_t comm, cudaStream_t stream, void* bias = nullptr) {
-  int nranks;
-  NCCLCHECK(ncclCommCount(comm, &nranks));
-  int rank;
-  NCCLCHECK(ncclCommUserRank(comm, &rank));
+testResult_t AlltoAllvRunColl(void* sendbuff,  size_t sendoffset,void* recvbuff, size_t recvoffset, size_t count, ncclDataType_t type, ncclRedOp_t op, int root, ncclComm_t comm, cudaStream_t stream, int deviceImpl, void* bias = nullptr) {
+  if (deviceImpl == 0) {
+    char* sptr = (char*)sendbuff + sendoffset;
+    char* rptr = (char*)recvbuff + recvoffset;
+  
+    int nranks;
+    NCCLCHECK(ncclCommCount(comm, &nranks));
+    int rank;
+    NCCLCHECK(ncclCommUserRank(comm, &rank));
 
-  if (count == 0) return testSuccess;
+    if (count == 0) return testSuccess;
 
-  size_t *sendcounts, *recvcounts, *sdispls, *rdispls;
-  sendcounts = (size_t *)malloc(nranks*nranks*sizeof(size_t));
-  recvcounts = (size_t *)malloc(nranks*nranks*sizeof(size_t));
-  sdispls = (size_t *)malloc(nranks*nranks*sizeof(size_t));
-  rdispls = (size_t *)malloc(nranks*nranks*sizeof(size_t));
-  if (sendcounts == nullptr || recvcounts == nullptr || sdispls == nullptr || rdispls == nullptr) {
-    printf("failed to allocate buffers for alltoallv\n");
+    size_t *sendcounts, *recvcounts, *sdispls, *rdispls;
+    sendcounts = (size_t *)malloc(nranks*nranks*sizeof(size_t));
+    recvcounts = (size_t *)malloc(nranks*nranks*sizeof(size_t));
+    sdispls = (size_t *)malloc(nranks*nranks*sizeof(size_t));
+    rdispls = (size_t *)malloc(nranks*nranks*sizeof(size_t));
+    if (sendcounts == nullptr || recvcounts == nullptr || sdispls == nullptr || rdispls == nullptr) {
+      printf("failed to allocate buffers for alltoallv\n");
+      return testNcclError;
+    }
+
+    size_t disp = 0;
+    size_t chunksize = count*2/nranks;
+    for (int i = 0; i < nranks; i++) {
+        size_t scount = ((i+rank)%nranks)*chunksize;
+        if ((i+rank)%nranks == 0)
+            scount += (count*nranks-chunksize*(nranks-1)*nranks/2);
+        sendcounts[i+rank*nranks] = recvcounts[i+rank*nranks] = scount;
+        sdispls[i+rank*nranks] = rdispls[i+rank*nranks] = disp;
+        disp += scount;
+        //printf("%d->%d: sendcounts/recvcounts %lx sdispls/rdispls %lx\n", rank, i, sendcounts[i+rank*nranks]*wordSize(type), sdispls[i+rank*nranks]*wordSize(type));
+    }
+
+  #if NCCL_MAJOR < 2 || NCCL_MINOR < 7
+    printf("NCCL 2.7 or later is needed for alltoallv. This test was compiled with %d.%d.\n", NCCL_MAJOR, NCCL_MINOR);
     return testNcclError;
-  }
-
-  size_t disp = 0;
-  size_t chunksize = count*2/nranks;
-  for (int i = 0; i < nranks; i++) {
-      size_t scount = ((i+rank)%nranks)*chunksize;
-      if ((i+rank)%nranks == 0)
-          scount += (count*nranks-chunksize*(nranks-1)*nranks/2);
-      sendcounts[i+rank*nranks] = recvcounts[i+rank*nranks] = scount;
-      sdispls[i+rank*nranks] = rdispls[i+rank*nranks] = disp;
-      disp += scount;
-      //printf("%d->%d: sendcounts/recvcounts %lx sdispls/rdispls %lx\n", rank, i, sendcounts[i+rank*nranks]*wordSize(type), sdispls[i+rank*nranks]*wordSize(type));
-  }
-
-#if NCCL_MAJOR < 2 || NCCL_MINOR < 7
-  printf("NCCL 2.7 or later is needed for alltoallv. This test was compiled with %d.%d.\n", NCCL_MAJOR, NCCL_MINOR);
-  return testNcclError;
-#else
-#if defined(RCCL_ALLTOALLV) && defined(USE_RCCL_GATHER_SCATTER)
-  NCCLCHECK(ncclAllToAllv(sendbuff, sendcounts+rank*nranks, sdispls+rank*nranks, recvbuff, recvcounts+rank*nranks, rdispls+rank*nranks, type, comm, stream));
-#else
-  NCCLCHECK(ncclGroupStart());
-  for (int r=0; r<nranks; r++) {
-    if (sendcounts[r+rank*nranks] != 0) {
-      NCCLCHECK(ncclSend(
-          ((char*)sendbuff) + sdispls[r+rank*nranks] * wordSize(type),
-          sendcounts[r+rank*nranks],
-          type,
-          r,
-          comm,
-          stream));
+  #else
+  #if defined(RCCL_ALLTOALLV) && defined(USE_RCCL_GATHER_SCATTER)
+    NCCLCHECK(ncclAllToAllv(sptr, sendcounts+rank*nranks, sdispls+rank*nranks, rptr, recvcounts+rank*nranks, rdispls+rank*nranks, type, comm, stream));
+  #else
+    NCCLCHECK(ncclGroupStart());
+    for (int r=0; r<nranks; r++) {
+      if (sendcounts[r+rank*nranks] != 0) {
+        NCCLCHECK(ncclSend(
+            ((char*)sptr) + sdispls[r+rank*nranks] * wordSize(type),
+            sendcounts[r+rank*nranks],
+            type,
+            r,
+            comm,
+            stream));
+      }
+      if (recvcounts[r+rank*nranks] != 0) {
+        NCCLCHECK(ncclRecv(
+            ((char*)rptr) + rdispls[r+rank*nranks] * wordSize(type),
+            recvcounts[r+rank*nranks],
+            type,
+            r,
+            comm,
+            stream));
+      }
     }
-    if (recvcounts[r+rank*nranks] != 0) {
-      NCCLCHECK(ncclRecv(
-          ((char*)recvbuff) + rdispls[r+rank*nranks] * wordSize(type),
-          recvcounts[r+rank*nranks],
-          type,
-          r,
-          comm,
-          stream));
-    }
+    NCCLCHECK(ncclGroupEnd());
+  #endif
+  #endif
+    free(sendcounts);
+    free(recvcounts);
+    free(sdispls);
+    free(rdispls);
+    return testSuccess;
+  } else {
+    return testNotImplemented;
   }
-  NCCLCHECK(ncclGroupEnd());
-#endif
-#endif
-  free(sendcounts);
-  free(recvcounts);
-  free(sdispls);
-  free(rdispls);
-  return testSuccess;
 }
 
 struct testColl alltoAllTest = {
